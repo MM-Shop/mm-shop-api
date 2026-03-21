@@ -1,4 +1,3 @@
-import 'dotenv/config';
 import { createPool, createSqlTag } from 'slonik';
 import { createPgDriverFactory } from '@slonik/pg-driver';
 import bcrypt from 'bcryptjs';
