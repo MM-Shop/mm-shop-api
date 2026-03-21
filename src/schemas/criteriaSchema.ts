@@ -1,0 +1,30 @@
+import { z } from 'zod';
+
+export const criteriaRowSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  slug: z.string(),
+  value_type: z.string(),
+  value_config: z.unknown(),
+  sort_order: z.number(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type CriteriaRow = z.infer<typeof criteriaRowSchema>;
+
+export const createCriteriaBodySchema = z.object({
+  name: z.string().min(1).max(255),
+  slug: z.string().min(1).max(255),
+  valueType: z.enum(['string', 'number', 'color', 'boolean']),
+  valueConfig: z.record(z.string(), z.unknown()).optional(),
+  sortOrder: z.number().int().optional(),
+});
+
+export const updateCriteriaBodySchema = z.object({
+  name: z.string().min(1).max(255).optional(),
+  slug: z.string().min(1).max(255).optional(),
+  valueType: z.enum(['string', 'number', 'color', 'boolean']).optional(),
+  valueConfig: z.record(z.string(), z.unknown()).optional(),
+  sortOrder: z.number().int().optional(),
+});
