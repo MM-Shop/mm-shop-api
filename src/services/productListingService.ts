@@ -1,0 +1,172 @@
+import { createSqlTag, type DatabasePool } from 'slonik';
+import {
+  listingEntrySchema,
+  listingCountSchema,
+  productGroupDetailCriteriaSchema,
+  productVariantSchema,
+  productGroupRowSchema,
+} from '../schemas/productSchema.js';
+import { categoryRowSchema } from '../schemas/categorySchema.js';
+
+const sql = createSqlTag({});
+
+export async function getProductListings(
+  pool: DatabasePool,
+  params: { category?: string; page?: number; perPage?: number }
+) {
+  const page = params.page ?? 1;
+  const perPage = params.perPage ?? 20;
+  const offset = (page - 1) * perPage;
+
+  const categoryFilter = params.category
+    ? sql.fragment`AND c.slug = ${params.category}`
+    : sql.fragment``;
+
+  const rows = await pool.any(
+    sql.type(listingEntrySchema)`
+      SELECT
+        pg.id AS group_id,
+        pg.name AS group_name,
+        pg.slug AS group_slug,
+        c.id AS category_id,
+        c.name AS category_name,
+        c.slug AS category_slug,
+        COUNT(DISTINCT p.id)::int AS variant_count,
+        MIN(p.price)::numeric AS price_min,
+        MAX(p.price)::numeric AS price_max,
+        COALESCE(
+          jsonb_object_agg(
+            DISTINCT cd.slug,
+            (
+              SELECT jsonb_agg(DISTINCT pcv2.value)
+              FROM product_criteria_values pcv2
+              JOIN products p2 ON p2.id = pcv2.product_id AND p2.is_active = TRUE
+              WHERE pcv2.criteria_definition_id = cd.id
+                AND p2.product_group_id = pg.id
+            )
+          ) FILTER (WHERE cd.slug IS NOT NULL),
+          '{}'::jsonb
+        ) AS available_criteria
+      FROM product_groups pg
+      JOIN categories c ON c.id = pg.category_id
+      LEFT JOIN products p ON p.product_group_id = pg.id AND p.is_active = TRUE
+      LEFT JOIN product_group_criteria pgc ON pgc.product_group_id = pg.id
+      LEFT JOIN criteria_definitions cd ON cd.id = pgc.criteria_definition_id
+      WHERE 1=1 ${categoryFilter}
+      GROUP BY pg.id, pg.name, pg.slug, c.id, c.name, c.slug
+      ORDER BY pg.name
+      LIMIT ${perPage} OFFSET ${offset}
+    `
+  );
+
+  const countResult = await pool.one(
+    sql.type(listingCountSchema)`
+      SELECT COUNT(DISTINCT pg.id)::int AS total
+      FROM product_groups pg
+      JOIN categories c ON c.id = pg.category_id
+      WHERE 1=1 ${categoryFilter}
+    `
+  );
+
+  return {
+    data: rows.map((row) => ({
+      groupId: row.group_id,
+      groupName: row.group_name,
+      groupSlug: row.group_slug,
+      categoryId: row.category_id,
+      categoryName: row.category_name,
+      categorySlug: row.category_slug,
+      variantCount: row.variant_count,
+      priceRange: {
+        min: row.price_min,
+        max: row.price_max,
+      },
+      availableCriteria: row.available_criteria,
+    })),
+    pagination: {
+      page,
+      perPage,
+      total: countResult.total,
+      totalPages: Math.ceil(countResult.total / perPage),
+    },
+  };
+}
+
+export async function getProductGroupBySlug(pool: DatabasePool, slug: string) {
+  const group = await pool.one(
+    sql.type(productGroupRowSchema)`SELECT * FROM product_groups WHERE slug = ${slug}`
+  );
+
+  const category = await pool.one(
+    sql.type(categoryRowSchema)`SELECT * FROM categories WHERE id = ${group.category_id}`
+  );
+
+  const criteriaConfig = await pool.any(
+    sql.type(productGroupDetailCriteriaSchema)`
+      SELECT
+        pgc.id,
+        pgc.criteria_definition_id,
+        cd.name,
+        cd.slug,
+        cd.value_type,
+        cd.value_config,
+        pgc.sort_order
+      FROM product_group_criteria pgc
+      JOIN criteria_definitions cd ON cd.id = pgc.criteria_definition_id
+      WHERE pgc.product_group_id = ${group.id}
+      ORDER BY pgc.sort_order
+    `
+  );
+
+  const variants = await pool.any(
+    sql.type(productVariantSchema)`
+      SELECT
+        p.id,
+        p.sku,
+        p.name,
+        p.price,
+        p.stock_qty,
+        p.is_active,
+        COALESCE(
+          jsonb_object_agg(
+            cd.slug,
+            pcv.value
+          ) FILTER (WHERE cd.slug IS NOT NULL),
+          '{}'::jsonb
+        ) AS criteria
+      FROM products p
+      LEFT JOIN product_criteria_values pcv ON pcv.product_id = p.id
+      LEFT JOIN criteria_definitions cd ON cd.id = pcv.criteria_definition_id
+      WHERE p.product_group_id = ${group.id} AND p.is_active = TRUE
+      GROUP BY p.id, p.sku, p.name, p.price, p.stock_qty, p.is_active
+      ORDER BY p.name
+    `
+  );
+
+  return {
+    id: group.id,
+    name: group.name,
+    slug: group.slug,
+    description: group.description,
+    category: {
+      id: category.id,
+      name: category.name,
+      slug: category.slug,
+    },
+    criteriaConfig: criteriaConfig.map((c) => ({
+      slug: c.slug,
+      name: c.name,
+      valueType: c.value_type,
+      valueConfig: c.value_config,
+    })),
+    variants: variants.map((v) => ({
+      id: v.id,
+      sku: v.sku,
+      name: v.name,
+      price: v.price,
+      stockQty: v.stock_qty,
+      isActive: v.is_active,
+      criteria: v.criteria,
+    })),
+  };
+}
