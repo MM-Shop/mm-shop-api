@@ -1,10 +1,22 @@
-import 'dotenv/config';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import pg from 'pg';
+import { createPool, createSqlTag } from 'slonik';
+import { createPgDriverFactory } from '@slonik/pg-driver';
+import { z } from 'zod';
+
+const sql = createSqlTag({});
 
 const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), 'migrations');
+
+const migrationRecordSchema = z.object({
+  name: z.string(),
+});
+
+function rawSql(query: string) {
+  const raw = Object.freeze([query]);
+  return Object.assign([query], { raw });
+}
 
 async function migrate() {
   const databaseUrl = process.env.DATABASE_URL;
@@ -12,11 +24,11 @@ async function migrate() {
     throw new Error('DATABASE_URL environment variable is required');
   }
 
-  const client = new pg.Client({ connectionString: databaseUrl });
-  await client.connect();
+  const driverFactory = createPgDriverFactory();
+  const pool = await createPool(databaseUrl, { driverFactory });
 
-  try {
-    await client.query(`
+  await pool.connect(async (connection) => {
+    await connection.query(sql.unsafe`
       CREATE TABLE IF NOT EXISTS schema_migrations (
         id SERIAL PRIMARY KEY,
         name VARCHAR(255) NOT NULL UNIQUE,
@@ -24,8 +36,10 @@ async function migrate() {
       )
     `);
 
-    const { rows: applied } = await client.query('SELECT name FROM schema_migrations ORDER BY id');
-    const appliedNames = new Set(applied.map((r: { name: string }) => r.name));
+    const applied = await connection.query(
+      sql.type(migrationRecordSchema)`SELECT name FROM schema_migrations ORDER BY id`
+    );
+    const appliedNames = new Set(applied.rows.map((r) => r.name));
 
     const files = readdirSync(migrationsDir)
       .filter((f) => f.endsWith('.sql'))
@@ -45,14 +59,25 @@ async function migrate() {
         ''
       );
 
-      await client.query(filtered);
-      await client.query('INSERT INTO schema_migrations (name) VALUES ($1)', [file]);
+      const statements = filtered
+        .split(';')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0);
+
+      await pool.transaction(async (tx) => {
+        for (const statement of statements) {
+          await tx.query(sql.unsafe(rawSql(statement)));
+        }
+        await tx.query(
+          sql.unsafe`INSERT INTO schema_migrations (name) VALUES (${file})`
+        );
+      });
 
       console.log(`Migration ${file} applied successfully.`);
     }
-  } finally {
-    await client.end();
-  }
+  });
+
+  await pool.end();
 }
 
 migrate().catch((err) => {
