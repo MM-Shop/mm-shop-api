@@ -13,6 +13,12 @@ export const productGroupRowSchema = z.object({
 
 export type ProductGroupRow = z.infer<typeof productGroupRowSchema>;
 
+// Listing variant of the group row, augmented with the first variant's first image
+// so admin tables don't have to fan out one query per row.
+export const productGroupListRowSchema = productGroupRowSchema.extend({
+  cover_image_url: z.string().nullable(),
+});
+
 export const productGroupCriteriaRowSchema = z.object({
   id: z.string(),
   product_group_id: z.string(),
@@ -26,7 +32,6 @@ export const productRowSchema = z.object({
   product_group_id: z.string(),
   sku: z.string(),
   name: z.string(),
-  price: z.number(),
   stock_qty: z.number(),
   is_active: z.boolean(),
   created_at: z.string(),
@@ -47,7 +52,6 @@ export const productFullRowSchema = z.object({
   id: z.string(),
   sku: z.string(),
   name: z.string(),
-  price: z.number(),
   stock_qty: z.number(),
   is_active: z.boolean(),
   product_group_id: z.string(),
@@ -69,8 +73,6 @@ export const listingEntrySchema = z.object({
   category_name: z.string(),
   category_slug: z.string(),
   variant_count: z.number(),
-  price_min: z.number().nullable(),
-  price_max: z.number().nullable(),
   available_criteria: z.unknown(),
 });
 
@@ -109,7 +111,6 @@ export const createProductBodySchema = z.object({
   productGroupId: z.string().uuid(),
   sku: z.string().min(1).max(100),
   name: z.string().min(1).max(255),
-  price: z.number().positive(),
   stockQty: z.number().int().min(0).optional(),
   isActive: z.boolean().optional(),
   criteriaValues: z
@@ -125,7 +126,6 @@ export const createProductBodySchema = z.object({
 export const updateProductBodySchema = z.object({
   sku: z.string().min(1).max(100).optional(),
   name: z.string().min(1).max(255).optional(),
-  price: z.number().positive().optional(),
   stockQty: z.number().int().min(0).optional(),
   isActive: z.boolean().optional(),
   criteriaValues: z
@@ -149,12 +149,20 @@ export const productGroupDetailCriteriaSchema = z.object({
   sort_order: z.number(),
 });
 
+// Per-variant image summary embedded in variant listings so tables can render
+// thumbnails without fanning out one fetch per row. Ordered by sort_order asc.
+export const variantImageSummarySchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  sort_order: z.number(),
+});
+
 export const productVariantSchema = z.object({
   id: z.string(),
   sku: z.string(),
   name: z.string(),
-  price: z.number(),
   stock_qty: z.number(),
   is_active: z.boolean(),
   criteria: z.unknown(),
+  images: z.array(variantImageSummarySchema),
 });

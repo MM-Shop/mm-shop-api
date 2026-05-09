@@ -90,7 +90,6 @@ async function seed() {
       { hex: '#87CEEB', label: 'Sky Blue' },
     ];
     const sizes = ['S', 'M', 'L'];
-    const basePrices: Record<string, number> = { S: 8.99, M: 9.99, L: 10.99 };
 
     for (const color of colors) {
       for (const size of sizes) {
@@ -99,8 +98,8 @@ async function seed() {
         const name = `Pacifier X - ${color.label} - ${size}`;
 
         const productId = await tx.oneFirst(sql.unsafe`
-          INSERT INTO products (product_group_id, sku, name, price, stock_qty, is_active)
-          VALUES (${groupId as string}, ${sku}, ${name}, ${basePrices[size]}, ${Math.floor(Math.random() * 100) + 10}, TRUE)
+          INSERT INTO products (product_group_id, sku, name, stock_qty, is_active)
+          VALUES (${groupId as string}, ${sku}, ${name}, ${Math.floor(Math.random() * 100) + 10}, TRUE)
           ON CONFLICT (sku) DO UPDATE SET name = EXCLUDED.name
           RETURNING id
         `);

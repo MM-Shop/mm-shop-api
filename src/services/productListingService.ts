@@ -32,17 +32,18 @@ export async function getProductListings(
         c.name AS category_name,
         c.slug AS category_slug,
         COUNT(DISTINCT p.id)::int AS variant_count,
-        MIN(p.price)::numeric AS price_min,
-        MAX(p.price)::numeric AS price_max,
         COALESCE(
           jsonb_object_agg(
             DISTINCT cd.slug,
-            (
-              SELECT jsonb_agg(DISTINCT pcv2.value)
-              FROM product_criteria_values pcv2
-              JOIN products p2 ON p2.id = pcv2.product_id AND p2.is_active = TRUE
-              WHERE pcv2.criteria_definition_id = cd.id
-                AND p2.product_group_id = pg.id
+            COALESCE(
+              (
+                SELECT jsonb_agg(DISTINCT pcv2.value)
+                FROM product_criteria_values pcv2
+                JOIN products p2 ON p2.id = pcv2.product_id AND p2.is_active = TRUE
+                WHERE pcv2.criteria_definition_id = cd.id
+                  AND p2.product_group_id = pg.id
+              ),
+              '[]'::jsonb
             )
           ) FILTER (WHERE cd.slug IS NOT NULL),
           '{}'::jsonb
@@ -77,10 +78,6 @@ export async function getProductListings(
       categoryName: row.category_name,
       categorySlug: row.category_slug,
       variantCount: row.variant_count,
-      priceRange: {
-        min: row.price_min,
-        max: row.price_max,
-      },
       availableCriteria: row.available_criteria,
     })),
     pagination: {
@@ -124,7 +121,6 @@ export async function getProductGroupBySlug(pool: DatabasePool, slug: string) {
         p.id,
         p.sku,
         p.name,
-        p.price,
         p.stock_qty,
         p.is_active,
         COALESCE(
@@ -133,12 +129,20 @@ export async function getProductGroupBySlug(pool: DatabasePool, slug: string) {
             pcv.value
           ) FILTER (WHERE cd.slug IS NOT NULL),
           '{}'::jsonb
-        ) AS criteria
+        ) AS criteria,
+        COALESCE(
+          (
+            SELECT jsonb_agg(jsonb_build_object('id', pi.id, 'url', pi.url, 'sort_order', pi.sort_order) ORDER BY pi.sort_order)
+            FROM product_images pi
+            WHERE pi.product_id = p.id
+          ),
+          '[]'::jsonb
+        ) AS images
       FROM products p
       LEFT JOIN product_criteria_values pcv ON pcv.product_id = p.id
       LEFT JOIN criteria_definitions cd ON cd.id = pcv.criteria_definition_id
       WHERE p.product_group_id = ${group.id} AND p.is_active = TRUE
-      GROUP BY p.id, p.sku, p.name, p.price, p.stock_qty, p.is_active
+      GROUP BY p.id, p.sku, p.name, p.stock_qty, p.is_active
       ORDER BY p.name
     `
   );
@@ -163,10 +167,10 @@ export async function getProductGroupBySlug(pool: DatabasePool, slug: string) {
       id: v.id,
       sku: v.sku,
       name: v.name,
-      price: v.price,
       stockQty: v.stock_qty,
       isActive: v.is_active,
       criteria: v.criteria,
+      images: v.images,
     })),
   };
 }

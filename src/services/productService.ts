@@ -10,7 +10,6 @@ export async function createProduct(
     productGroupId: string;
     sku: string;
     name: string;
-    price: number;
     stockQty?: number;
     isActive?: boolean;
     criteriaValues?: Array<{ criteriaDefinitionId: string; value: Record<string, unknown> }>;
@@ -19,12 +18,11 @@ export async function createProduct(
   return pool.transaction(async (tx) => {
     const product = await tx.one(
       sql.type(productRowSchema)`
-        INSERT INTO products (product_group_id, sku, name, price, stock_qty, is_active)
+        INSERT INTO products (product_group_id, sku, name, stock_qty, is_active)
         VALUES (
           ${data.productGroupId},
           ${data.sku},
           ${data.name},
-          ${data.price},
           ${data.stockQty ?? 0},
           ${data.isActive ?? true}
         )
@@ -52,7 +50,6 @@ export async function listProducts(pool: DatabasePool, groupId: string) {
         p.id,
         p.sku,
         p.name,
-        p.price,
         p.stock_qty,
         p.is_active,
         COALESCE(
@@ -61,12 +58,20 @@ export async function listProducts(pool: DatabasePool, groupId: string) {
             pcv.value
           ) FILTER (WHERE cd.slug IS NOT NULL),
           '{}'::jsonb
-        ) AS criteria
+        ) AS criteria,
+        COALESCE(
+          (
+            SELECT jsonb_agg(jsonb_build_object('id', pi.id, 'url', pi.url, 'sort_order', pi.sort_order) ORDER BY pi.sort_order)
+            FROM product_images pi
+            WHERE pi.product_id = p.id
+          ),
+          '[]'::jsonb
+        ) AS images
       FROM products p
       LEFT JOIN product_criteria_values pcv ON pcv.product_id = p.id
       LEFT JOIN criteria_definitions cd ON cd.id = pcv.criteria_definition_id
       WHERE p.product_group_id = ${groupId}
-      GROUP BY p.id, p.sku, p.name, p.price, p.stock_qty, p.is_active
+      GROUP BY p.id, p.sku, p.name, p.stock_qty, p.is_active
       ORDER BY p.name
     `
   );
@@ -78,7 +83,6 @@ export async function updateProduct(
   data: {
     sku?: string;
     name?: string;
-    price?: number;
     stockQty?: number;
     isActive?: boolean;
     criteriaValues?: Array<{ criteriaDefinitionId: string; value: Record<string, unknown> }>;
@@ -94,7 +98,6 @@ export async function updateProduct(
         UPDATE products SET
           sku = ${data.sku ?? existing.sku},
           name = ${data.name ?? existing.name},
-          price = ${data.price ?? existing.price},
           stock_qty = ${data.stockQty ?? existing.stock_qty},
           is_active = ${data.isActive ?? existing.is_active},
           updated_at = NOW()

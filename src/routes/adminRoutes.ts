@@ -25,7 +25,11 @@ import * as categoryService from '../services/categoryService.js';
 import * as criteriaService from '../services/criteriaService.js';
 import * as productGroupService from '../services/productGroupService.js';
 import * as productService from '../services/productService.js';
+import * as productImageService from '../services/productImageService.js';
 import * as adminUserService from '../services/adminUserService.js';
+import { saveBuffer } from '../services/storageService.js';
+import { upload } from '../middleware/upload.js';
+import { z } from 'zod';
 
 const router = Router();
 
@@ -224,6 +228,81 @@ router.delete('/products/:id', async (req: Request, res: Response, next: NextFun
     next(err);
   }
 });
+
+// --- Product Images ---
+
+router.get('/products/:id/images', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const images = await productImageService.listImages(pool, req.params.id as string);
+    res.json(images);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/products/:id/images',
+  upload.array('files', 10),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const pool = await getPool();
+      const productId = req.params.id as string;
+      const files = (req.files as Express.Multer.File[] | undefined) ?? [];
+      if (files.length === 0) {
+        res.status(400).json({ error: 'No files uploaded' });
+        return;
+      }
+      const existing = await productImageService.countImages(pool, productId);
+      const remaining = productImageService.MAX_IMAGES_PER_PRODUCT - existing;
+      if (files.length > remaining) {
+        res.status(400).json({
+          error: `Too many images — ${remaining} slot${remaining === 1 ? '' : 's'} left (max ${productImageService.MAX_IMAGES_PER_PRODUCT}).`,
+        });
+        return;
+      }
+      const saved: { url: string; alt?: string | null }[] = [];
+      for (const f of files) {
+        const result = await saveBuffer(f.buffer, f.mimetype, f.originalname);
+        saved.push({ url: result.url });
+      }
+      const inserted = await productImageService.appendImages(pool, productId, saved);
+      res.status(201).json(inserted);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete('/products/images/:imageId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    await productImageService.deleteImage(pool, req.params.imageId as string);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
+const reorderImagesBody = z.object({ ids: z.array(z.string().uuid()).min(1) });
+
+router.put(
+  '/products/:id/images/order',
+  validate(reorderImagesBody),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const pool = await getPool();
+      const result = await productImageService.reorderImages(
+        pool,
+        req.params.id as string,
+        (req.body as { ids: string[] }).ids,
+      );
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 // --- Admin Users ---
 
