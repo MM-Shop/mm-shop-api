@@ -1,6 +1,7 @@
 import { createSqlTag, type DatabasePool } from 'slonik';
 import {
   productGroupRowSchema,
+  productGroupListRowSchema,
   productGroupCriteriaRowSchema,
   productGroupDetailCriteriaSchema,
   productVariantSchema,
@@ -41,9 +42,21 @@ export async function createProductGroup(
 }
 
 export async function listProductGroups(pool: DatabasePool) {
+  // cover_image_url = first image of the first variant (by name) of each group, if any.
   return pool.any(
-    sql.type(productGroupRowSchema)`
-      SELECT * FROM product_groups ORDER BY name
+    sql.type(productGroupListRowSchema)`
+      SELECT
+        pg.*,
+        (
+          SELECT pi.url
+          FROM products p
+          JOIN product_images pi ON pi.product_id = p.id
+          WHERE p.product_group_id = pg.id
+          ORDER BY p.name, pi.sort_order
+          LIMIT 1
+        ) AS cover_image_url
+      FROM product_groups pg
+      ORDER BY pg.name
     `
   );
 }
@@ -76,7 +89,6 @@ export async function getProductGroup(pool: DatabasePool, id: string) {
         p.id,
         p.sku,
         p.name,
-        p.price,
         p.stock_qty,
         p.is_active,
         COALESCE(
@@ -85,12 +97,20 @@ export async function getProductGroup(pool: DatabasePool, id: string) {
             pcv.value
           ) FILTER (WHERE cd.slug IS NOT NULL),
           '{}'::jsonb
-        ) AS criteria
+        ) AS criteria,
+        COALESCE(
+          (
+            SELECT jsonb_agg(jsonb_build_object('id', pi.id, 'url', pi.url, 'sort_order', pi.sort_order) ORDER BY pi.sort_order)
+            FROM product_images pi
+            WHERE pi.product_id = p.id
+          ),
+          '[]'::jsonb
+        ) AS images
       FROM products p
       LEFT JOIN product_criteria_values pcv ON pcv.product_id = p.id
       LEFT JOIN criteria_definitions cd ON cd.id = pcv.criteria_definition_id
       WHERE p.product_group_id = ${id}
-      GROUP BY p.id, p.sku, p.name, p.price, p.stock_qty, p.is_active
+      GROUP BY p.id, p.sku, p.name, p.stock_qty, p.is_active
       ORDER BY p.name
     `
   );
