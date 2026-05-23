@@ -74,6 +74,7 @@ export const listingEntrySchema = z.object({
   category_slug: z.string(),
   variant_count: z.number(),
   available_criteria: z.unknown(),
+  primary_image_url: z.string().nullable(),
 });
 
 export const listingCountSchema = z.object({

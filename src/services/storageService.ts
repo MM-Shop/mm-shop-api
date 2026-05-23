@@ -1,13 +1,15 @@
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { join, extname } from 'node:path';
+import { join, extname, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-// Local-disk storage. Files saved under <repoRoot>/uploads, served by Express
-// at /uploads/*. The contract (saveBuffer / deleteByUrl) is intentionally narrow
-// so swapping to R2/S3 later is a one-file change — same shape, different impl.
+// Local-disk storage. Files saved under MM_UPLOAD_DIR (defaults to <cwd>/uploads)
+// and served by Express at /uploads/*. On posix hosts, point MM_UPLOAD_DIR at a
+// persistent volume (e.g. /var/lib/mm-shop/uploads) so files survive redeploys.
+// The contract (saveBuffer / deleteByUrl) is intentionally narrow so swapping to
+// R2/S3 later is a one-file change — same shape, different impl.
 
-const UPLOADS_DIR = join(process.cwd(), 'uploads');
+const UPLOADS_DIR = resolve(process.env.MM_UPLOAD_DIR ?? join(process.cwd(), 'uploads'));
 const PUBLIC_PREFIX = '/uploads';
 
 const EXT_BY_MIME: Record<string, string> = {

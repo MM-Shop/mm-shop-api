@@ -47,7 +47,15 @@ export async function getProductListings(
             )
           ) FILTER (WHERE cd.slug IS NOT NULL),
           '{}'::jsonb
-        ) AS available_criteria
+        ) AS available_criteria,
+        (
+          SELECT pi.url
+          FROM product_images pi
+          JOIN products p3 ON p3.id = pi.product_id AND p3.is_active = TRUE
+          WHERE p3.product_group_id = pg.id
+          ORDER BY p3.created_at ASC, pi.sort_order ASC
+          LIMIT 1
+        ) AS primary_image_url
       FROM product_groups pg
       JOIN categories c ON c.id = pg.category_id
       LEFT JOIN products p ON p.product_group_id = pg.id AND p.is_active = TRUE
@@ -79,6 +87,7 @@ export async function getProductListings(
       categorySlug: row.category_slug,
       variantCount: row.variant_count,
       availableCriteria: row.available_criteria,
+      primaryImageUrl: row.primary_image_url,
     })),
     pagination: {
       page,
