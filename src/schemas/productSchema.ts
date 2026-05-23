@@ -6,6 +6,8 @@ export const productGroupRowSchema = z.object({
   category_id: z.string(),
   name: z.string(),
   slug: z.string(),
+  // Admin-supplied identifier shown as "ID" in the back-office. Distinct from the UUID id.
+  code: z.string(),
   description: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
@@ -82,10 +84,18 @@ export const listingCountSchema = z.object({
 });
 
 // Request body schemas
+// Admin-supplied "ID" code: SKU-shaped (uppercase letters, digits, dashes), 3–60 chars.
+const productGroupCodeSchema = z
+  .string()
+  .min(3)
+  .max(60)
+  .regex(/^[A-Z0-9][A-Z0-9-]{2,59}$/);
+
 export const createProductGroupBodySchema = z.object({
   categoryId: z.string().uuid(),
   name: z.string().min(1).max(255),
   slug: z.string().min(1).max(255),
+  code: productGroupCodeSchema,
   description: z.string().nullable().optional(),
   criteriaIds: z.array(z.string().uuid()).optional(),
 });
@@ -94,6 +104,7 @@ export const updateProductGroupBodySchema = z.object({
   categoryId: z.string().uuid().optional(),
   name: z.string().min(1).max(255).optional(),
   slug: z.string().min(1).max(255).optional(),
+  code: productGroupCodeSchema.optional(),
   description: z.string().nullable().optional(),
 });
 

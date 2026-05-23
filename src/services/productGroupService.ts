@@ -15,6 +15,7 @@ export async function createProductGroup(
     categoryId: string;
     name: string;
     slug: string;
+    code: string;
     description?: string | null;
     criteriaIds?: string[];
   }
@@ -22,8 +23,8 @@ export async function createProductGroup(
   return pool.transaction(async (tx) => {
     const group = await tx.one(
       sql.type(productGroupRowSchema)`
-        INSERT INTO product_groups (category_id, name, slug, description)
-        VALUES (${data.categoryId}, ${data.name}, ${data.slug}, ${data.description ?? null})
+        INSERT INTO product_groups (category_id, name, slug, code, description)
+        VALUES (${data.categoryId}, ${data.name}, ${data.slug}, ${data.code}, ${data.description ?? null})
         RETURNING *
       `
     );
@@ -121,7 +122,7 @@ export async function getProductGroup(pool: DatabasePool, id: string) {
 export async function updateProductGroup(
   pool: DatabasePool,
   id: string,
-  data: { categoryId?: string; name?: string; slug?: string; description?: string | null }
+  data: { categoryId?: string; name?: string; slug?: string; code?: string; description?: string | null }
 ) {
   const existing = await pool.one(
     sql.type(productGroupRowSchema)`SELECT * FROM product_groups WHERE id = ${id}`
@@ -133,6 +134,7 @@ export async function updateProductGroup(
         category_id = ${data.categoryId ?? existing.category_id},
         name = ${data.name ?? existing.name},
         slug = ${data.slug ?? existing.slug},
+        code = ${data.code ?? existing.code},
         description = ${data.description !== undefined ? data.description : existing.description},
         updated_at = NOW()
       WHERE id = ${id}
