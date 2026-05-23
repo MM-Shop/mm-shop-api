@@ -12,7 +12,7 @@ const sql = createSqlTag({});
 
 export async function getProductListings(
   pool: DatabasePool,
-  params: { category?: string; page?: number; perPage?: number }
+  params: { category?: string; page?: number; perPage?: number; onlyShowOnHome?: boolean }
 ) {
   const page = params.page ?? 1;
   const perPage = params.perPage ?? 20;
@@ -20,6 +20,10 @@ export async function getProductListings(
 
   const categoryFilter = params.category
     ? sql.fragment`AND c.slug = ${params.category}`
+    : sql.fragment``;
+
+  const homeFilter = params.onlyShowOnHome
+    ? sql.fragment`AND pg.show_on_home = TRUE`
     : sql.fragment``;
 
   const rows = await pool.any(
@@ -61,7 +65,7 @@ export async function getProductListings(
       LEFT JOIN products p ON p.product_group_id = pg.id AND p.is_active = TRUE
       LEFT JOIN product_group_criteria pgc ON pgc.product_group_id = pg.id
       LEFT JOIN criteria_definitions cd ON cd.id = pgc.criteria_definition_id
-      WHERE 1=1 ${categoryFilter}
+      WHERE pg.is_active = TRUE ${categoryFilter} ${homeFilter}
       GROUP BY pg.id, pg.name, pg.slug, c.id, c.name, c.slug
       ORDER BY pg.name
       LIMIT ${perPage} OFFSET ${offset}
@@ -73,7 +77,7 @@ export async function getProductListings(
       SELECT COUNT(DISTINCT pg.id)::int AS total
       FROM product_groups pg
       JOIN categories c ON c.id = pg.category_id
-      WHERE 1=1 ${categoryFilter}
+      WHERE pg.is_active = TRUE ${categoryFilter} ${homeFilter}
     `
   );
 
@@ -100,7 +104,9 @@ export async function getProductListings(
 
 export async function getProductGroupBySlug(pool: DatabasePool, slug: string) {
   const group = await pool.one(
-    sql.type(productGroupRowSchema)`SELECT * FROM product_groups WHERE slug = ${slug}`
+    sql.type(productGroupRowSchema)`
+      SELECT * FROM product_groups WHERE slug = ${slug} AND is_active = TRUE
+    `
   );
 
   const category = await pool.one(

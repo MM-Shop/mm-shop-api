@@ -1,8 +1,19 @@
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { getPool } from '../db/pool.js';
 import { getProductListings, getProductGroupBySlug } from '../services/productListingService.js';
+import * as categoryService from '../services/categoryService.js';
 
 const router = Router();
+
+router.get('/categories', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const rows = await categoryService.listCategories(pool);
+    res.json(categoryService.buildCategoryTree(rows));
+  } catch (err) {
+    next(err);
+  }
+});
 
 router.get('/products', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -12,6 +23,17 @@ router.get('/products', async (req: Request, res: Response, next: NextFunction) 
     const perPage = req.query.per_page ? parseInt(req.query.per_page as string, 10) : undefined;
 
     const result = await getProductListings(pool, { category, page, perPage });
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/home-products', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const perPage = req.query.per_page ? parseInt(req.query.per_page as string, 10) : 200;
+    const result = await getProductListings(pool, { onlyShowOnHome: true, perPage });
     res.json(result);
   } catch (err) {
     next(err);

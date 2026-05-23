@@ -78,6 +78,36 @@ router.delete('/categories/:id', async (req: Request, res: Response, next: NextF
   }
 });
 
+router.post(
+  '/categories/:id/image',
+  upload.single('file'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const pool = await getPool();
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({ error: 'No file uploaded' });
+        return;
+      }
+      const saved = await saveBuffer(file.buffer, file.mimetype, file.originalname);
+      const row = await categoryService.setCategoryImage(pool, req.params.id as string, saved.url);
+      res.status(201).json(row);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete('/categories/:id/image', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    await categoryService.clearCategoryImage(pool, req.params.id as string);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // --- Criteria Definitions ---
 
 router.post('/criteria', validate(createCriteriaBodySchema), async (req: Request, res: Response, next: NextFunction) => {
