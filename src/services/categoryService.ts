@@ -1,5 +1,6 @@
 import { createSqlTag, type DatabasePool } from 'slonik';
 import { categoryRowSchema } from '../schemas/categorySchema.js';
+import { deleteByUrl } from './storageService.js';
 
 const sql = createSqlTag({});
 
@@ -60,11 +61,19 @@ interface CategoryTreeNode {
   name: string;
   slug: string;
   sortOrder: number;
+  imageUrl: string | null;
   children: CategoryTreeNode[];
 }
 
 export function buildCategoryTree(
-  rows: ReadonlyArray<{ id: string; parent_id: string | null; name: string; slug: string; sort_order: number }>
+  rows: ReadonlyArray<{
+    id: string;
+    parent_id: string | null;
+    name: string;
+    slug: string;
+    sort_order: number;
+    image_url: string | null;
+  }>
 ): CategoryTreeNode[] {
   const nodeMap = new Map<string, CategoryTreeNode>();
   const roots: CategoryTreeNode[] = [];
@@ -76,6 +85,7 @@ export function buildCategoryTree(
       name: row.name,
       slug: row.slug,
       sortOrder: row.sort_order,
+      imageUrl: row.image_url,
       children: [],
     });
   }
@@ -89,4 +99,34 @@ export function buildCategoryTree(
   }
 
   return roots;
+}
+
+export async function setCategoryImage(pool: DatabasePool, id: string, imageUrl: string) {
+  const existing = await pool.one(
+    sql.type(categoryRowSchema)`SELECT * FROM categories WHERE id = ${id}`
+  );
+  const updated = await pool.one(
+    sql.type(categoryRowSchema)`
+      UPDATE categories SET image_url = ${imageUrl}, updated_at = NOW()
+      WHERE id = ${id}
+      RETURNING *
+    `
+  );
+  // Drop the previous file (best-effort) only after the row is updated.
+  if (existing.image_url && existing.image_url !== imageUrl) {
+    await deleteByUrl(existing.image_url).catch(() => undefined);
+  }
+  return updated;
+}
+
+export async function clearCategoryImage(pool: DatabasePool, id: string) {
+  const existing = await pool.one(
+    sql.type(categoryRowSchema)`SELECT * FROM categories WHERE id = ${id}`
+  );
+  await pool.query(
+    sql.unsafe`UPDATE categories SET image_url = NULL, updated_at = NOW() WHERE id = ${id}`
+  );
+  if (existing.image_url) {
+    await deleteByUrl(existing.image_url).catch(() => undefined);
+  }
 }

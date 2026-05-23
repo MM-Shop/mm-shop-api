@@ -9,6 +9,8 @@ export const productGroupRowSchema = z.object({
   // Admin-supplied identifier shown as "ID" in the back-office. Distinct from the UUID id.
   code: z.string(),
   description: z.string().nullable(),
+  show_on_home: z.boolean(),
+  is_active: z.boolean(),
   created_at: z.string(),
   updated_at: z.string(),
 });
@@ -97,6 +99,8 @@ export const createProductGroupBodySchema = z.object({
   slug: z.string().min(1).max(255),
   code: productGroupCodeSchema,
   description: z.string().nullable().optional(),
+  showOnHome: z.boolean().optional(),
+  isActive: z.boolean().optional(),
   criteriaIds: z.array(z.string().uuid()).optional(),
 });
 
@@ -106,6 +110,8 @@ export const updateProductGroupBodySchema = z.object({
   slug: z.string().min(1).max(255).optional(),
   code: productGroupCodeSchema.optional(),
   description: z.string().nullable().optional(),
+  showOnHome: z.boolean().optional(),
+  isActive: z.boolean().optional(),
 });
 
 export const updateGroupCriteriaBodySchema = z.object({

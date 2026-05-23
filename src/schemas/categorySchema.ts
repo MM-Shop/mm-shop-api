@@ -6,6 +6,7 @@ export const categoryRowSchema = z.object({
   name: z.string(),
   slug: z.string(),
   sort_order: z.number(),
+  image_url: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
 });
