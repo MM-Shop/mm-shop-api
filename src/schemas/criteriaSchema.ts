@@ -28,3 +28,18 @@ export const updateCriteriaBodySchema = z.object({
   valueConfig: z.record(z.string(), z.unknown()).optional(),
   sortOrder: z.number().int().optional(),
 });
+
+export const criteriaTranslationRowSchema = z.object({
+  id: z.string(),
+  criteria_definition_id: z.string(),
+  locale: z.string(),
+  name: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type CriteriaTranslationRow = z.infer<typeof criteriaTranslationRowSchema>;
+
+export const upsertCriteriaTranslationBodySchema = z.object({
+  name: z.string().min(1, 'Required').max(255, 'Max 255 characters'),
+});

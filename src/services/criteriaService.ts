@@ -1,6 +1,6 @@
 import { createSqlTag, type DatabasePool } from 'slonik';
 import type { SerializableValue } from '@slonik/sql-tag';
-import { criteriaRowSchema } from '../schemas/criteriaSchema.js';
+import { criteriaRowSchema, criteriaTranslationRowSchema } from '../schemas/criteriaSchema.js';
 
 const sql = createSqlTag({});
 
@@ -72,4 +72,44 @@ export async function deleteCriteria(pool: DatabasePool, id: string) {
     sql.type(criteriaRowSchema)`SELECT * FROM criteria_definitions WHERE id = ${id}`
   );
   await pool.query(sql.unsafe`DELETE FROM criteria_definitions WHERE id = ${id}`);
+}
+
+export async function listCriteriaTranslations(pool: DatabasePool, criteriaId: string) {
+  return pool.any(
+    sql.type(criteriaTranslationRowSchema)`
+      SELECT * FROM criteria_definition_translations
+      WHERE criteria_definition_id = ${criteriaId}
+      ORDER BY locale
+    `
+  );
+}
+
+export async function upsertCriteriaTranslation(
+  pool: DatabasePool,
+  criteriaId: string,
+  locale: string,
+  name: string,
+) {
+  return pool.one(
+    sql.type(criteriaTranslationRowSchema)`
+      INSERT INTO criteria_definition_translations (criteria_definition_id, locale, name)
+      VALUES (${criteriaId}, ${locale}, ${name})
+      ON CONFLICT (criteria_definition_id, locale) DO UPDATE
+        SET name = EXCLUDED.name, updated_at = NOW()
+      RETURNING *
+    `
+  );
+}
+
+export async function deleteCriteriaTranslation(
+  pool: DatabasePool,
+  criteriaId: string,
+  locale: string,
+) {
+  await pool.query(
+    sql.unsafe`
+      DELETE FROM criteria_definition_translations
+      WHERE criteria_definition_id = ${criteriaId} AND locale = ${locale}
+    `
+  );
 }

@@ -5,10 +5,12 @@ import { validate } from '../middleware/validation.js';
 import {
   createCategoryBodySchema,
   updateCategoryBodySchema,
+  upsertCategoryTranslationBodySchema,
 } from '../schemas/categorySchema.js';
 import {
   createCriteriaBodySchema,
   updateCriteriaBodySchema,
+  upsertCriteriaTranslationBodySchema,
 } from '../schemas/criteriaSchema.js';
 import {
   createProductGroupBodySchema,
@@ -16,6 +18,7 @@ import {
   updateGroupCriteriaBodySchema,
   createProductBodySchema,
   updateProductBodySchema,
+  upsertProductGroupTranslationBodySchema,
 } from '../schemas/productSchema.js';
 import {
   createAdminUserBodySchema,
@@ -29,6 +32,7 @@ import * as productImageService from '../services/productImageService.js';
 import * as adminUserService from '../services/adminUserService.js';
 import { saveBuffer } from '../services/storageService.js';
 import { upload } from '../middleware/upload.js';
+import { SUPPORTED_LOCALES } from '../constants/locales.js';
 import { z } from 'zod';
 
 const router = Router();
@@ -108,6 +112,54 @@ router.delete('/categories/:id/image', async (req: Request, res: Response, next:
   }
 });
 
+router.get('/categories/:id/translations', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const result = await categoryService.listCategoryTranslations(pool, req.params.id as string);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put(
+  '/categories/:id/translations/:locale',
+  validate(upsertCategoryTranslationBodySchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const locale = req.params.locale as string;
+      if (!(SUPPORTED_LOCALES as readonly string[]).includes(locale)) {
+        res.status(400).json({ error: `Unsupported locale: ${locale}` });
+        return;
+      }
+      const pool = await getPool();
+      const result = await categoryService.upsertCategoryTranslation(
+        pool,
+        req.params.id as string,
+        locale,
+        (req.body as { name: string }).name,
+      );
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete('/categories/:id/translations/:locale', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    await categoryService.deleteCategoryTranslation(
+      pool,
+      req.params.id as string,
+      req.params.locale as string,
+    );
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
 // --- Criteria Definitions ---
 
 router.post('/criteria', validate(createCriteriaBodySchema), async (req: Request, res: Response, next: NextFunction) => {
@@ -144,6 +196,54 @@ router.delete('/criteria/:id', async (req: Request, res: Response, next: NextFun
   try {
     const pool = await getPool();
     await criteriaService.deleteCriteria(pool, req.params.id as string);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/criteria/:id/translations', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const result = await criteriaService.listCriteriaTranslations(pool, req.params.id as string);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put(
+  '/criteria/:id/translations/:locale',
+  validate(upsertCriteriaTranslationBodySchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const locale = req.params.locale as string;
+      if (!(SUPPORTED_LOCALES as readonly string[]).includes(locale)) {
+        res.status(400).json({ error: `Unsupported locale: ${locale}` });
+        return;
+      }
+      const pool = await getPool();
+      const result = await criteriaService.upsertCriteriaTranslation(
+        pool,
+        req.params.id as string,
+        locale,
+        (req.body as { name: string }).name,
+      );
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete('/criteria/:id/translations/:locale', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    await criteriaService.deleteCriteriaTranslation(
+      pool,
+      req.params.id as string,
+      req.params.locale as string,
+    );
     res.status(204).end();
   } catch (err) {
     next(err);
@@ -207,6 +307,56 @@ router.put('/product-groups/:id/criteria', validate(updateGroupCriteriaBodySchem
     const pool = await getPool();
     const result = await productGroupService.updateGroupCriteria(pool, req.params.id as string, req.body.criteria);
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/product-groups/:id/translations', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const result = await productGroupService.listProductGroupTranslations(pool, req.params.id as string);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put(
+  '/product-groups/:id/translations/:locale',
+  validate(upsertProductGroupTranslationBodySchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const locale = req.params.locale as string;
+      if (!(SUPPORTED_LOCALES as readonly string[]).includes(locale)) {
+        res.status(400).json({ error: `Unsupported locale: ${locale}` });
+        return;
+      }
+      const pool = await getPool();
+      const body = req.body as { name: string; description?: string | null };
+      const result = await productGroupService.upsertProductGroupTranslation(
+        pool,
+        req.params.id as string,
+        locale,
+        body.name,
+        body.description,
+      );
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete('/product-groups/:id/translations/:locale', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    await productGroupService.deleteProductGroupTranslation(
+      pool,
+      req.params.id as string,
+      req.params.locale as string,
+    );
+    res.status(204).end();
   } catch (err) {
     next(err);
   }

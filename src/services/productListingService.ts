@@ -5,18 +5,20 @@ import {
   productGroupDetailCriteriaSchema,
   productVariantSchema,
   productGroupRowSchema,
+  productGroupTranslationRowSchema,
 } from '../schemas/productSchema.js';
-import { categoryRowSchema } from '../schemas/categorySchema.js';
+import { categoryRowSchema, categoryTranslationRowSchema } from '../schemas/categorySchema.js';
 
 const sql = createSqlTag({});
 
 export async function getProductListings(
   pool: DatabasePool,
-  params: { category?: string; page?: number; perPage?: number; onlyShowOnHome?: boolean }
+  params: { category?: string; page?: number; perPage?: number; onlyShowOnHome?: boolean; locale?: string }
 ) {
   const page = params.page ?? 1;
   const perPage = params.perPage ?? 20;
   const offset = (page - 1) * perPage;
+  const locale = params.locale ?? 'en';
 
   const categoryFilter = params.category
     ? sql.fragment`AND c.slug = ${params.category}`
@@ -30,10 +32,11 @@ export async function getProductListings(
     sql.type(listingEntrySchema)`
       SELECT
         pg.id AS group_id,
-        pg.name AS group_name,
+        COALESCE(pgt.name, pg.name) AS group_name,
+        pg.name AS group_name_original,
         pg.slug AS group_slug,
         c.id AS category_id,
-        c.name AS category_name,
+        COALESCE(ct.name, c.name) AS category_name,
         c.slug AS category_slug,
         COUNT(DISTINCT p.id)::int AS variant_count,
         COALESCE(
@@ -62,11 +65,13 @@ export async function getProductListings(
         ) AS primary_image_url
       FROM product_groups pg
       JOIN categories c ON c.id = pg.category_id
+      LEFT JOIN product_group_translations pgt ON pgt.product_group_id = pg.id AND pgt.locale = ${locale}
+      LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = ${locale}
       LEFT JOIN products p ON p.product_group_id = pg.id AND p.is_active = TRUE
       LEFT JOIN product_group_criteria pgc ON pgc.product_group_id = pg.id
       LEFT JOIN criteria_definitions cd ON cd.id = pgc.criteria_definition_id
       WHERE pg.is_active = TRUE ${categoryFilter} ${homeFilter}
-      GROUP BY pg.id, pg.name, pg.slug, c.id, c.name, c.slug
+      GROUP BY pg.id, pg.name, pgt.name, pg.slug, c.id, c.name, ct.name, c.slug
       ORDER BY pg.name
       LIMIT ${perPage} OFFSET ${offset}
     `
@@ -85,6 +90,7 @@ export async function getProductListings(
     data: rows.map((row) => ({
       groupId: row.group_id,
       groupName: row.group_name,
+      groupNameOriginal: row.group_name_original,
       groupSlug: row.group_slug,
       categoryId: row.category_id,
       categoryName: row.category_name,
@@ -102,10 +108,17 @@ export async function getProductListings(
   };
 }
 
-export async function getProductGroupBySlug(pool: DatabasePool, slug: string) {
+export async function getProductGroupBySlug(pool: DatabasePool, slug: string, locale = 'en') {
   const group = await pool.one(
     sql.type(productGroupRowSchema)`
       SELECT * FROM product_groups WHERE slug = ${slug} AND is_active = TRUE
+    `
+  );
+
+  const translatedGroup = await pool.maybeOne(
+    sql.type(productGroupTranslationRowSchema)`
+      SELECT * FROM product_group_translations
+      WHERE product_group_id = ${group.id} AND locale = ${locale}
     `
   );
 
@@ -113,18 +126,26 @@ export async function getProductGroupBySlug(pool: DatabasePool, slug: string) {
     sql.type(categoryRowSchema)`SELECT * FROM categories WHERE id = ${group.category_id}`
   );
 
+  const translatedCategory = await pool.maybeOne(
+    sql.type(categoryTranslationRowSchema)`
+      SELECT * FROM category_translations
+      WHERE category_id = ${category.id} AND locale = ${locale}
+    `
+  );
+
   const criteriaConfig = await pool.any(
     sql.type(productGroupDetailCriteriaSchema)`
       SELECT
         pgc.id,
         pgc.criteria_definition_id,
-        cd.name,
+        COALESCE(cdt.name, cd.name) AS name,
         cd.slug,
         cd.value_type,
         cd.value_config,
         pgc.sort_order
       FROM product_group_criteria pgc
       JOIN criteria_definitions cd ON cd.id = pgc.criteria_definition_id
+      LEFT JOIN criteria_definition_translations cdt ON cdt.criteria_definition_id = cd.id AND cdt.locale = ${locale}
       WHERE pgc.product_group_id = ${group.id}
       ORDER BY pgc.sort_order
     `
@@ -164,12 +185,12 @@ export async function getProductGroupBySlug(pool: DatabasePool, slug: string) {
 
   return {
     id: group.id,
-    name: group.name,
+    name: translatedGroup?.name ?? group.name,
     slug: group.slug,
-    description: group.description,
+    description: translatedGroup?.description ?? group.description,
     category: {
       id: category.id,
-      name: category.name,
+      name: translatedCategory?.name ?? category.name,
       slug: category.slug,
     },
     criteriaConfig: criteriaConfig.map((c) => ({

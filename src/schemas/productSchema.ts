@@ -72,6 +72,7 @@ export const productFullRowSchema = z.object({
 export const listingEntrySchema = z.object({
   group_id: z.string(),
   group_name: z.string(),
+  group_name_original: z.string(),
   group_slug: z.string(),
   category_id: z.string(),
   category_name: z.string(),
@@ -154,6 +155,23 @@ export const updateProductBodySchema = z.object({
       })
     )
     .optional(),
+});
+
+export const productGroupTranslationRowSchema = z.object({
+  id: z.string(),
+  product_group_id: z.string(),
+  locale: z.string(),
+  name: z.string(),
+  description: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type ProductGroupTranslationRow = z.infer<typeof productGroupTranslationRowSchema>;
+
+export const upsertProductGroupTranslationBodySchema = z.object({
+  name: z.string().min(1, 'Required').max(255, 'Max 255 characters'),
+  description: z.string().max(2000).nullable().optional(),
 });
 
 // Detail view schemas

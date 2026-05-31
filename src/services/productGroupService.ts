@@ -5,6 +5,7 @@ import {
   productGroupCriteriaRowSchema,
   productGroupDetailCriteriaSchema,
   productVariantSchema,
+  productGroupTranslationRowSchema,
 } from '../schemas/productSchema.js';
 
 const sql = createSqlTag({});
@@ -168,6 +169,47 @@ export async function deleteProductGroup(pool: DatabasePool, id: string) {
     sql.type(productGroupRowSchema)`SELECT * FROM product_groups WHERE id = ${id}`
   );
   await pool.query(sql.unsafe`DELETE FROM product_groups WHERE id = ${id}`);
+}
+
+export async function listProductGroupTranslations(pool: DatabasePool, groupId: string) {
+  return pool.any(
+    sql.type(productGroupTranslationRowSchema)`
+      SELECT * FROM product_group_translations
+      WHERE product_group_id = ${groupId}
+      ORDER BY locale
+    `
+  );
+}
+
+export async function upsertProductGroupTranslation(
+  pool: DatabasePool,
+  groupId: string,
+  locale: string,
+  name: string,
+  description?: string | null,
+) {
+  return pool.one(
+    sql.type(productGroupTranslationRowSchema)`
+      INSERT INTO product_group_translations (product_group_id, locale, name, description)
+      VALUES (${groupId}, ${locale}, ${name}, ${description ?? null})
+      ON CONFLICT (product_group_id, locale) DO UPDATE
+        SET name = EXCLUDED.name, description = EXCLUDED.description, updated_at = NOW()
+      RETURNING *
+    `
+  );
+}
+
+export async function deleteProductGroupTranslation(
+  pool: DatabasePool,
+  groupId: string,
+  locale: string,
+) {
+  await pool.query(
+    sql.unsafe`
+      DELETE FROM product_group_translations
+      WHERE product_group_id = ${groupId} AND locale = ${locale}
+    `
+  );
 }
 
 export async function updateGroupCriteria(

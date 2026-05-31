@@ -1,5 +1,5 @@
 import { createSqlTag, type DatabasePool } from 'slonik';
-import { categoryRowSchema } from '../schemas/categorySchema.js';
+import { categoryRowSchema, categoryTranslationRowSchema } from '../schemas/categorySchema.js';
 import { deleteByUrl } from './storageService.js';
 
 const sql = createSqlTag({});
@@ -17,10 +17,21 @@ export async function createCategory(
   );
 }
 
-export async function listCategories(pool: DatabasePool) {
+export async function listCategories(pool: DatabasePool, locale?: string) {
+  if (!locale) {
+    return pool.any(
+      sql.type(categoryRowSchema)`SELECT * FROM categories ORDER BY sort_order, name`
+    );
+  }
   return pool.any(
     sql.type(categoryRowSchema)`
-      SELECT * FROM categories ORDER BY sort_order, name
+      SELECT
+        c.id, c.parent_id,
+        COALESCE(ct.name, c.name) AS name,
+        c.slug, c.sort_order, c.image_url, c.created_at, c.updated_at
+      FROM categories c
+      LEFT JOIN category_translations ct ON ct.category_id = c.id AND ct.locale = ${locale}
+      ORDER BY c.sort_order, c.name
     `
   );
 }
@@ -129,4 +140,44 @@ export async function clearCategoryImage(pool: DatabasePool, id: string) {
   if (existing.image_url) {
     await deleteByUrl(existing.image_url).catch(() => undefined);
   }
+}
+
+export async function listCategoryTranslations(pool: DatabasePool, categoryId: string) {
+  return pool.any(
+    sql.type(categoryTranslationRowSchema)`
+      SELECT * FROM category_translations
+      WHERE category_id = ${categoryId}
+      ORDER BY locale
+    `
+  );
+}
+
+export async function upsertCategoryTranslation(
+  pool: DatabasePool,
+  categoryId: string,
+  locale: string,
+  name: string,
+) {
+  return pool.one(
+    sql.type(categoryTranslationRowSchema)`
+      INSERT INTO category_translations (category_id, locale, name)
+      VALUES (${categoryId}, ${locale}, ${name})
+      ON CONFLICT (category_id, locale) DO UPDATE
+        SET name = EXCLUDED.name, updated_at = NOW()
+      RETURNING *
+    `
+  );
+}
+
+export async function deleteCategoryTranslation(
+  pool: DatabasePool,
+  categoryId: string,
+  locale: string,
+) {
+  await pool.query(
+    sql.unsafe`
+      DELETE FROM category_translations
+      WHERE category_id = ${categoryId} AND locale = ${locale}
+    `
+  );
 }

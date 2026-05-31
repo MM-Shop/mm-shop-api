@@ -26,3 +26,18 @@ export const updateCategoryBodySchema = z.object({
   parentId: z.string().uuid().nullable().optional(),
   sortOrder: z.number().int().optional(),
 });
+
+export const categoryTranslationRowSchema = z.object({
+  id: z.string(),
+  category_id: z.string(),
+  locale: z.string(),
+  name: z.string(),
+  created_at: z.string(),
+  updated_at: z.string(),
+});
+
+export type CategoryTranslationRow = z.infer<typeof categoryTranslationRowSchema>;
+
+export const upsertCategoryTranslationBodySchema = z.object({
+  name: z.string().min(1, 'Required').max(255, 'Max 255 characters'),
+});
