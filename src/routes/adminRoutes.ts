@@ -24,12 +24,15 @@ import {
   createAdminUserBodySchema,
   updateAdminUserBodySchema,
 } from '../schemas/adminUserSchema.js';
+import { contactKindSchema, updateContactBodySchema } from '../schemas/contactSchema.js';
 import * as categoryService from '../services/categoryService.js';
 import * as criteriaService from '../services/criteriaService.js';
 import * as productGroupService from '../services/productGroupService.js';
 import * as productService from '../services/productService.js';
 import * as productImageService from '../services/productImageService.js';
 import * as adminUserService from '../services/adminUserService.js';
+import * as contactService from '../services/contactService.js';
+import * as homeSettingsService from '../services/homeSettingsService.js';
 import { saveBuffer } from '../services/storageService.js';
 import { upload } from '../middleware/upload.js';
 import { SUPPORTED_LOCALES } from '../constants/locales.js';
@@ -483,6 +486,84 @@ router.put(
     }
   },
 );
+
+// --- Contacts ---
+//
+// The four rows are seeded by migration — there is no create or delete here,
+// only editing the value and toggling storefront visibility.
+
+router.get('/contacts', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const result = await contactService.listContacts(pool);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put(
+  '/contacts/:kind',
+  validate(updateContactBodySchema),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const kind = contactKindSchema.safeParse(req.params.kind);
+      if (!kind.success) {
+        res.status(400).json({ error: `Unknown contact kind: ${req.params.kind}` });
+        return;
+      }
+      const pool = await getPool();
+      const result = await contactService.updateContact(pool, kind.data, req.body);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+// --- Home page settings ---
+//
+// One hero image for every screen size. Uploading replaces the previous file.
+
+router.get('/home-settings', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const result = await homeSettingsService.getHomeSettings(pool);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post(
+  '/home-settings/hero-image',
+  upload.single('file'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const pool = await getPool();
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({ error: 'No file uploaded' });
+        return;
+      }
+      const saved = await saveBuffer(file.buffer, file.mimetype, file.originalname);
+      const result = await homeSettingsService.setHeroImage(pool, saved.url);
+      res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+router.delete('/home-settings/hero-image', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    await homeSettingsService.clearHeroImage(pool);
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
 
 // --- Admin Users ---
 
