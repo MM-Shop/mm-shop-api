@@ -2,6 +2,8 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { getPool } from '../db/pool.js';
 import { getProductListings, getProductGroupBySlug } from '../services/productListingService.js';
 import * as categoryService from '../services/categoryService.js';
+import * as contactService from '../services/contactService.js';
+import * as homeSettingsService from '../services/homeSettingsService.js';
 import { SUPPORTED_LOCALES, DEFAULT_LOCALE, type SupportedLocale } from '../constants/locales.js';
 
 const router = Router();
@@ -58,6 +60,26 @@ router.get('/products/:slug', async (req: Request, res: Response, next: NextFunc
     const pool = await getPool();
     const locale = resolveLocale(req);
     const result = await getProductGroupBySlug(pool, req.params.slug as string, locale);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/contacts', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const result = await contactService.listVisibleContacts(pool);
+    res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/home-settings', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const pool = await getPool();
+    const result = await homeSettingsService.getHomeSettings(pool);
     res.json(result);
   } catch (err) {
     next(err);
