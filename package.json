@@ -8,9 +8,11 @@
     "build": "tsc",
     "start": "node --env-file-if-exists=.env dist/server.js",
     "migrate": "tsx --env-file-if-exists=.env src/db/migrate.ts",
-    "seed": "tsx --env-file-if-exists=.env src/db/seed.ts"
+    "seed": "tsx --env-file-if-exists=.env src/db/seed.ts",
+    "uploads-to-r2": "tsx --env-file-if-exists=.env src/db/uploadsToR2.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1187.0",
     "@slonik/pg-driver": "^48.13.2",
     "@slonik/sql-tag": "^48.13.2",
     "bcryptjs": "^3.0.3",

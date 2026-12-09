@@ -1,16 +1,12 @@
-import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { join, extname, resolve } from 'node:path';
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { extname } from 'node:path';
 import { randomUUID } from 'node:crypto';
 
-// Local-disk storage. Files saved under MM_UPLOAD_DIR (defaults to <cwd>/uploads)
-// and served by Express at /uploads/*. On posix hosts, point MM_UPLOAD_DIR at a
-// persistent volume (e.g. /var/lib/mm-shop/uploads) so files survive redeploys.
-// The contract (saveBuffer / deleteByUrl) is intentionally narrow so swapping to
-// R2/S3 later is a one-file change — same shape, different impl.
-
-const UPLOADS_DIR = resolve(process.env.MM_UPLOAD_DIR ?? join(process.cwd(), 'uploads'));
-const PUBLIC_PREFIX = '/uploads';
+// Cloudflare R2 storage (S3-compatible API). Objects are stored flat as
+// `<uuid>.<ext>` in R2_BUCKET and served publicly from R2_PUBLIC_URL (the bucket's
+// r2.dev URL or a custom domain). The DB stores the full public URL, which the
+// frontends use as-is. The contract (saveBuffer / deleteByUrl) is intentionally
+// narrow so the backing store stays a one-file change.
 
 const EXT_BY_MIME: Record<string, string> = {
   'image/png': '.png',
@@ -22,34 +18,77 @@ const EXT_BY_MIME: Record<string, string> = {
 export const ALLOWED_MIME = Object.keys(EXT_BY_MIME);
 export const MAX_BYTES = 5 * 1024 * 1024; // 5 MB
 
-export function uploadsDirectory(): string {
-  return UPLOADS_DIR;
+const CACHE_CONTROL = 'public, max-age=604800'; // 7 days
+
+interface R2Config {
+  client: S3Client;
+  bucket: string;
+  publicUrl: string; // no trailing slash
 }
 
-async function ensureDir() {
-  if (!existsSync(UPLOADS_DIR)) {
-    await mkdir(UPLOADS_DIR, { recursive: true });
+let config: R2Config | null = null;
+
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} environment variable is required`);
+  return value;
+}
+
+export function getR2(): R2Config {
+  if (!config) {
+    const accountId = requireEnv('R2_ACCOUNT_ID');
+    config = {
+      client: new S3Client({
+        region: 'auto',
+        endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+        credentials: {
+          accessKeyId: requireEnv('R2_ACCESS_KEY_ID'),
+          secretAccessKey: requireEnv('R2_SECRET_ACCESS_KEY'),
+        },
+      }),
+      bucket: requireEnv('R2_BUCKET'),
+      publicUrl: requireEnv('R2_PUBLIC_URL').replace(/\/+$/, ''),
+    };
   }
+  return config;
+}
+
+export function contentTypeFor(filename: string): string | undefined {
+  const ext = extname(filename).toLowerCase();
+  return Object.entries(EXT_BY_MIME).find(([, e]) => e === ext)?.[0];
+}
+
+export async function putObject(key: string, body: Buffer, contentType?: string): Promise<string> {
+  const { client, bucket, publicUrl } = getR2();
+  await client.send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+      CacheControl: CACHE_CONTROL,
+    }),
+  );
+  return `${publicUrl}/${key}`;
 }
 
 export interface SavedFile {
   url: string; // public URL clients use to fetch the file
-  filename: string; // disk filename (for delete)
+  filename: string; // object key in the bucket
 }
 
 export async function saveBuffer(buffer: Buffer, mime: string, originalName?: string): Promise<SavedFile> {
-  await ensureDir();
-  const ext = EXT_BY_MIME[mime] ?? extname(originalName ?? '') ?? '';
+  const ext = EXT_BY_MIME[mime] ?? extname(originalName ?? '');
   const filename = `${randomUUID()}${ext}`;
-  await writeFile(join(UPLOADS_DIR, filename), buffer);
-  return { url: `${PUBLIC_PREFIX}/${filename}`, filename };
+  const url = await putObject(filename, buffer, mime);
+  return { url, filename };
 }
 
 export async function deleteByUrl(url: string): Promise<void> {
-  if (!url.startsWith(`${PUBLIC_PREFIX}/`)) return;
-  const filename = url.slice(PUBLIC_PREFIX.length + 1);
-  // Defensive: reject anything that escapes the directory.
-  if (filename.includes('/') || filename.includes('..')) return;
-  const path = join(UPLOADS_DIR, filename);
-  if (existsSync(path)) await unlink(path);
+  const { client, bucket, publicUrl } = getR2();
+  if (!url.startsWith(`${publicUrl}/`)) return;
+  const key = url.slice(publicUrl.length + 1);
+  // Defensive: only flat keys we created.
+  if (!key || key.includes('/') || key.includes('..')) return;
+  await client.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
 }

@@ -14,13 +14,14 @@ pnpm build     # tsc → dist/
 pnpm start     # node dist/server.js (loads .env if present)
 pnpm migrate   # runs src/db/migrate.ts against DATABASE_URL
 pnpm seed      # runs src/db/seed.ts
+pnpm uploads-to-r2 [dir]  # one-off: copy local upload files to R2 and rewrite /uploads/ URLs in the DB
 ```
 
 There is no test runner, linter, or formatter configured.
 
 ## Environment
 
-`.env` is required. Variables: `DATABASE_URL` (Postgres connection string), `JWT_SECRET` (no default — server won't sign tokens without it), `PORT` (defaults to 3000).
+`.env` is required. Variables: `DATABASE_URL` (Postgres connection string), `JWT_SECRET` (no default — server won't sign tokens without it), `PORT` (defaults to 3000), and the five `R2_*` variables for image storage (see File uploads).
 
 ## Architecture
 
@@ -46,7 +47,7 @@ Each route handler is `validate(zodSchema)` middleware → service call → JSON
 Schemas live in `src/schemas/`. Convention: one file per domain, exporting both DB row schemas (e.g. `adminUserRowSchema`) and request-body schemas (e.g. `loginBodySchema`). The `validate(schema)` middleware (`src/middleware/validation.ts`) `safeParse`s `req.body` and responds 400 with formatted Zod issues on failure. Type inference (`z.infer<...>`) is used throughout to keep service signatures aligned with schemas.
 
 ### File uploads
-`src/middleware/upload.ts` configures Multer with memory storage, 5 MB / 10 file limit, and a whitelist of `image/png|jpeg|webp`. `src/services/storageService.ts` is the abstraction: `saveBuffer()` writes a UUID-named file to `./uploads/` and returns `{url: '/uploads/<uuid>.<ext>', filename}`. `deleteByUrl()` validates the URL starts with `/uploads/` and rejects `../` escapes. Files are served via Express static at `/uploads` with a 7-day `max-age`. The storage interface is intentionally swappable — to move to S3/R2, replace `storageService` only.
+`src/middleware/upload.ts` configures Multer with memory storage, 5 MB / 10 file limit, and a whitelist of `image/png|jpeg|webp`. `src/services/storageService.ts` is the abstraction, backed by Cloudflare R2 through the S3 SDK (`@aws-sdk/client-s3`), configured by `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` and `R2_PUBLIC_URL`. `saveBuffer()` puts a UUID-named object (`<uuid>.<ext>`, flat keys, 7-day `Cache-Control`) and returns `{url: '<R2_PUBLIC_URL>/<uuid>.<ext>', filename}`; the DB stores that full URL and the frontends use absolute URLs as-is. `deleteByUrl()` only deletes URLs under `R2_PUBLIC_URL` with a flat key. The API does not serve files itself. The storage interface is intentionally swappable: to change providers, replace `storageService` only.
 
 ### Domain model
 Categories → ProductGroups (the "product" container) → Products (variants of a group) → criteria values + product images. Admin endpoints return rich nested trees; listing endpoints return flattened shapes optimized for the storefront. Two separate sets of schemas reflect this split.
